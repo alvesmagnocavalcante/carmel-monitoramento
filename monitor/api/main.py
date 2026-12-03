@@ -134,9 +134,9 @@ def list_agents() -> list[AgentOut]:
     dependencies=[Depends(require_management_key)],
 )
 def update_agent(agent_id: str, changes: AgentUpdate) -> AgentOut:
-    # Renomeia o host e/ou muda o grupo dele (botão "Editar host" do painel).
+    # Atualiza os dados editáveis do host (botão "Editar host" do painel).
     updated = database.update_agent(
-        agent_id, name=changes.name, group=changes.group
+        agent_id, name=changes.name, group=changes.group, observation=changes.observation
     )
     if not updated:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Agent not found")

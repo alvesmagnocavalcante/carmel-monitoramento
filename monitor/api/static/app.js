@@ -130,6 +130,7 @@ const elements = {
   editId: document.querySelector("#edit-agent-id"),
   editName: document.querySelector("#edit-agent-name"),
   editGroup: document.querySelector("#edit-agent-group"),
+  editObservation: document.querySelector("#edit-agent-observation"),
   closeEdit: document.querySelector("#close-edit-dialog"),
   cancelEdit: document.querySelector("#cancel-edit-dialog"),
   deviceBody: document.querySelector("#device-table-body"),
@@ -593,6 +594,11 @@ function renderHostInfo() {
   if (system?.ips?.length) tiles.push(factTile({ label: "IPs", value: system.ips.join(" · ") }));
   if (system?.agent_version) tiles.push(factTile({ label: "Agente", value: `v${system.agent_version}` }));
   if (agent.volumes?.length) tiles.push(disksTile(agent.volumes));
+  if (agent.observation) {
+    const observation = factTile({ label: "Observação", value: agent.observation, wide: true });
+    observation.classList.add("observation-fact");
+    tiles.push(observation);
+  }
 
   elements.hostFacts.replaceChildren(...tiles);
   // O aviso fica visível enquanto o agente ainda não enviou os dados do sistema (agente antigo ou recém-instalado).
@@ -927,11 +933,12 @@ async function managementRequest(url, options) {
   return response;
 }
 
-// Abre a janela de edição (nome e grupo) já preenchida com os dados do host.
+// Abre a janela de edição preenchida com os dados do host.
 function openEditDialog(agent) {
   elements.editId.value = agent.id;
   elements.editName.value = agent.name;
   elements.editGroup.value = agent.group;
+  elements.editObservation.value = agent.observation || "";
   elements.editDialog.showModal();
   elements.editName.focus();
 }
@@ -1371,7 +1378,7 @@ document.querySelectorAll(".sort-button").forEach((button) => {
   });
 });
 
-// Salvar a edição: envia nome e grupo à API (PATCH) e atualiza a lista. preventDefault impede o
+// Salvar a edição: envia os dados editáveis à API (PATCH) e atualiza a lista. preventDefault impede o
 // envio normal do formulário, que recarregaria a página.
 elements.editForm.addEventListener("submit", async (event) => {
   event.preventDefault();
@@ -1383,6 +1390,7 @@ elements.editForm.addEventListener("submit", async (event) => {
         body: JSON.stringify({
           name: elements.editName.value.trim(),
           group: elements.editGroup.value.trim(),
+          observation: elements.editObservation.value.trim(),
         }),
       },
     );

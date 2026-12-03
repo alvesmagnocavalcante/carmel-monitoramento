@@ -3,8 +3,10 @@
 Rodar: python -m unittest test_db   (dentro de monitor/api). Não usam rede nem o Turso de verdade.
 """
 
+import importlib
 import os
 import sqlite3
+import sys
 import tempfile
 import unittest
 from datetime import datetime, timedelta, timezone
@@ -14,7 +16,8 @@ from unittest.mock import patch
 import libsql
 
 from db import Database
-from models import HeartbeatIn
+from models import AgentUpdate, HeartbeatIn
+from pydantic import ValidationError
 
 
 # Heartbeat de exemplo, como o agente enviaria; os testes variam campos dele com dict(PAYLOAD, ...).
@@ -48,6 +51,7 @@ class DatabaseContractTests(unittest.TestCase):
         self.assertEqual(len(agents), 1)
         self.assertEqual(agents[0]["group"], "Hotel Carmel")
         self.assertEqual(agents[0]["hostname"], "RECEPCAO-01")
+        self.assertEqual(agents[0]["observation"], "")
         self.assertEqual(agents[0]["latest_metric"]["cpu_percent"], 20.5)
 
         metrics = database.get_metrics("agt_test", 60)
@@ -58,13 +62,19 @@ class DatabaseContractTests(unittest.TestCase):
 
         self.assertTrue(
             database.update_agent(
-                "agt_test", name="Recepção", group="Hotel Editado"
+                "agt_test", name="Recepção", group="Hotel Editado",
+                observation="Computador da recepção",
             )
         )
-        database.record_heartbeat(PAYLOAD)
+        database.record_heartbeat(dict(PAYLOAD, hostname="RECEPCAO-02"))
         edited = database.list_agents()[0]
         self.assertEqual(edited["name"], "Recepção")
         self.assertEqual(edited["group"], "Hotel Editado")
+        self.assertEqual(edited["observation"], "Computador da recepção")
+        self.assertEqual(edited["hostname"], "RECEPCAO-02")
+
+        self.assertTrue(database.update_agent("agt_test", observation=""))
+        self.assertEqual(database.list_agents()[0]["observation"], "")
 
         self.assertTrue(database.delete_agent("agt_test"))
         self.assertEqual(database.list_agents(), [])
@@ -275,6 +285,45 @@ class DatabaseContractTests(unittest.TestCase):
             self.assertEqual(agent["name"], "PDV-ANTIGO")
             self.assertIsNone(agent["system"])
             self.assertIsNone(agent["volumes"])
+            self.assertEqual(agent["observation"], "")
+
+    def test_observation_update_validation(self) -> None:
+        self.assertEqual(AgentUpdate(observation="").observation, "")
+        with self.assertRaises(ValidationError):
+            AgentUpdate()
+        with self.assertRaises(ValidationError):
+            AgentUpdate(observation="x" * 2001)
+
+    def test_observation_api_can_set_and_clear(self) -> None:
+        from fastapi.testclient import TestClient
+
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as directory:
+            environment = {
+                "DATABASE_PATH": str(Path(directory) / "api.db"),
+                "AGENT_TOKEN": "test-agent-token",
+                "MANAGEMENT_PASSWORD": "test-management-key",
+                "TURSO_DATABASE_URL": "",
+                "TURSO_AUTH_TOKEN": "",
+                "DATABASE_URL": "",
+            }
+            with patch.dict(os.environ, environment):
+                sys.modules.pop("main", None)
+                main = importlib.import_module("main")
+                try:
+                    with TestClient(main.app) as client:
+                        main.database.record_heartbeat(PAYLOAD)
+                        url = "/api/agents/agt_test"
+                        self.assertEqual(client.patch(url, json={"observation": "Sala 1"}).status_code, 401)
+                        headers = {"X-Management-Key": "test-management-key"}
+                        response = client.patch(url, json={"observation": "Sala 1"}, headers=headers)
+                        self.assertEqual(response.status_code, 200)
+                        self.assertEqual(response.json()["observation"], "Sala 1")
+                        self.assertEqual(client.get("/api/agents").json()[0]["observation"], "Sala 1")
+                        cleared = client.patch(url, json={"observation": ""}, headers=headers)
+                        self.assertEqual(cleared.status_code, 200)
+                        self.assertEqual(cleared.json()["observation"], "")
+                finally:
+                    sys.modules.pop("main", None)
 
     def test_turso_environment_requires_url_and_token(self) -> None:
         """URL e token do Turso só são aceitos juntos; um sem o outro é erro de configuração."""

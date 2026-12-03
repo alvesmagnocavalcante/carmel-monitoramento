@@ -61,8 +61,11 @@ class PostgresTests(unittest.TestCase):
         for agent_id, hostname in (("a1", "zeta"), ("a2", "Alfa"), ("a3", "beta")):
             self.database.record_heartbeat(dict(HEARTBEAT, agent_id=agent_id, hostname=hostname, timestamp=None))
         self.assertEqual([a["name"] for a in self.database.list_agents()], ["Alfa", "beta", "zeta"])
-        self.assertTrue(self.database.update_agent("a1", name="Novo nome", group="Taiba"))
+        self.assertTrue(self.database.update_agent("a1", name="Novo nome", group="Taiba", observation="Sala 1"))
         self.assertEqual(self.database.list_agents("a1")[0]["group"], "Taiba")
+        self.assertEqual(self.database.list_agents("a1")[0]["observation"], "Sala 1")
+        self.assertTrue(self.database.update_agent("a1", observation=""))
+        self.assertEqual(self.database.list_agents("a1")[0]["observation"], "")
         self.assertTrue(self.database.delete_agent("a1"))
         self.assertFalse(self.database.delete_agent("a1"))
         self.assertIsNone(self.database.get_metrics("a1", 60))

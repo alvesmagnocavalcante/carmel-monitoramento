@@ -128,6 +128,7 @@ class AgentOut(BaseModel):
     id: str
     group: str
     name: str
+    observation: str
     # "online" ou "offline" (calculado na hora pela API, não fica guardado no banco).
     status: str
     last_seen: datetime | None
@@ -143,18 +144,18 @@ class AgentOut(BaseModel):
 
 
 class AgentUpdate(BaseModel):
-    """Pedido do painel para renomear um host e/ou mudar o grupo dele."""
+    """Pedido do painel para editar nome, grupo e/ou observação de um host."""
 
     model_config = ConfigDict(extra="forbid")
 
     name: str | None = Field(default=None, min_length=1, max_length=255)
     group: str | None = Field(default=None, min_length=1, max_length=100)
+    observation: str | None = Field(default=None, max_length=2000)
 
     @model_validator(mode="after")
     def require_change(self) -> "AgentUpdate":
-        # Um pedido vazio não faz sentido: exige pelo menos um dos dois campos.
-        if self.name is None and self.group is None:
-            raise ValueError("name or group is required")
+        if self.name is None and self.group is None and self.observation is None:
+            raise ValueError("name, group or observation is required")
         return self
 
 

@@ -47,6 +47,7 @@ CREATE TABLE IF NOT EXISTS agents (
     id TEXT PRIMARY KEY,
     group_name TEXT NOT NULL DEFAULT 'Sem grupo',
     name TEXT NOT NULL,
+    observation TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL,
     last_seen TEXT,
     hostname TEXT,
@@ -84,6 +85,7 @@ CREATE TABLE IF NOT EXISTS agents (
     id TEXT PRIMARY KEY,
     group_name TEXT NOT NULL DEFAULT 'Sem grupo',
     name TEXT NOT NULL,
+    observation TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL,
     last_seen TEXT,
     hostname TEXT,
@@ -291,6 +293,8 @@ class Database:
                 connection.execute("ALTER TABLE agents DROP COLUMN token_hash")
             if "system_info" not in agent_columns:
                 connection.execute("ALTER TABLE agents ADD COLUMN system_info TEXT")
+            if "observation" not in agent_columns:
+                connection.execute("ALTER TABLE agents ADD COLUMN observation TEXT NOT NULL DEFAULT ''")
             if "volumes" not in self._columns(connection, "metrics"):
                 connection.execute("ALTER TABLE metrics ADD COLUMN volumes TEXT")
             # Carrega de uma vez só o que já se sabe de cada agente (1 consulta no total).
@@ -503,7 +507,7 @@ class Database:
             rows = rows_as_dicts(
                 connection.execute(
                     f"""
-                    SELECT a.id, a.group_name, a.name,
+                    SELECT a.id, a.group_name, a.name, a.observation,
                            COALESCE(m.received_at, a.last_seen) AS last_seen, a.hostname, a.os,
                            a.expected_interval_s, a.system_info, m.volumes,
                            m.received_at, m.agent_timestamp, m.cpu_percent,
@@ -548,6 +552,7 @@ class Database:
                     "id": row["id"],
                     "group": row["group_name"],
                     "name": row["name"],
+                    "observation": row["observation"],
                     "status": "online" if online else "offline",
                     "last_seen": last_seen,
                     "hostname": row["hostname"],
@@ -562,9 +567,10 @@ class Database:
         return agents
 
     def update_agent(
-        self, agent_id: str, *, name: str | None, group: str | None
+        self, agent_id: str, *, name: str | None = None, group: str | None = None,
+        observation: str | None = None,
     ) -> bool:
-        """Renomeia e/ou muda o grupo de um host. Devolve False se o host não existe
+        """Atualiza os dados editáveis de um host. Devolve False se o host não existe
         (ou se nada foi pedido)."""
         # Monta o UPDATE só com os campos informados.
         assignments: list[str] = []
@@ -575,6 +581,9 @@ class Database:
         if group is not None:
             assignments.append("group_name = ?")
             values.append(group)
+        if observation is not None:
+            assignments.append("observation = ?")
+            values.append(observation)
         if not assignments:
             return False
 
