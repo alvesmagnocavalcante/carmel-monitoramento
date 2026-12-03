@@ -1,0 +1,70 @@
+name: Deploy Carmel Monitoramento API
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 30
+    steps:
+      - name: Baixar código
+        uses: actions/checkout@v4
+
+      - name: Validar construção da imagem
+        run: docker build -t deploy-check monitor/api
+
+      - name: Configurar SSH
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          set -eu
+          test -n "$DEPLOY_SSH_KEY"
+          test -n "$DEPLOY_KNOWN_HOSTS"
+          install -m 700 -d ~/.ssh
+          umask 077
+          printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/deploy_key
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
+
+      - name: Atualizar somente o serviço da aplicação
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+        run: |
+          set -eu
+          test -n "$DEPLOY_HOST"
+          test -n "$DEPLOY_USER"
+          ssh -T -i ~/.ssh/deploy_key -o IdentitiesOnly=yes \
+            -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=15 \
+            "$DEPLOY_USER@$DEPLOY_HOST" 'bash -se' <<'REMOTE'
+          set -euo pipefail
+          cd /opt/stacks/monitoramento
+          # Não permita builds de código local desatualizado ou de outro repositório.
+          docker compose config --format json | python3 -c '
+          import json, sys
+          build = json.load(sys.stdin)["services"]["api"].get("build", {})
+          context = build.get("context", "") if isinstance(build, dict) else build
+          allowed = ("https://github.com/alvesmagnocavalcante/carmel-monitoramento.git#main:monitor/api", "https://github.com/alvesmagnocavalcante/carmel-monitoramento#main:monitor/api")
+          if context not in allowed:
+              sys.exit("Build remoto esperado não confirmado; deploy interrompido antes de modificar o container.")
+          '
+          # Evita builds simultâneos dos dois projetos no Lightsail.
+          (
+            flock -w 600 9
+            docker compose build --pull api
+            docker compose up -d --no-deps --wait --wait-timeout 180 api
+            docker compose ps api
+          ) 9>"$HOME/.carmel-deploy.lock"
+          REMOTE
