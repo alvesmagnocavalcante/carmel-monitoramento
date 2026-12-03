@@ -171,6 +171,14 @@ O caminho padrão é o executável da versão `agent-v1.2.0`. Para outra versão
 `monitor_agent_executable_path` nas variáveis do Semaphore ou com `--extra-vars`.
 O playbook apenas consulta o arquivo e os eventos; ele não altera o serviço.
 
+Para desativar o Smart App Control somente em `TAIBA-CIPO`, crie um template
+separado no Semaphore para `ansible/playbooks/disable_smart_app_control_taiba_cipo.yml`.
+O playbook requer uma conta WinRM administradora, define o valor documentado pela
+Microsoft e atualiza a política com `CiTool.exe -r`. Essa mudança reduz a proteção
+de todos os aplicativos nesse computador; não cria uma exceção apenas para o agente.
+O playbook não reinicia o host nem o serviço. Se a política continuar ativa após
+`CiTool.exe -r`, ele falha e deixa o host ligado para investigação.
+
 O role é idempotente: baixa a versão indicada da release, valida seu hash, reinicia
 somente quando binário ou configuração mudam, mantém reinício automático após
 falha e remove a versão anterior somente depois que o serviço novo estiver ativo.

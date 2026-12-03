@@ -1,0 +1,51 @@
+---
+# Desativa o Smart App Control somente em TAIBA-CIPO.
+# Não reinicia o Windows nem o serviço do agente.
+# Método documentado pela Microsoft:
+# https://learn.microsoft.com/en-us/windows/security/application-security/application-control/app-control-for-business/appcontrol
+- name: Desativar Smart App Control em TAIBA-CIPO
+  hosts: TAIBA-CIPO
+  gather_facts: false
+  tasks:
+    - name: Definir Smart App Control como desativado
+      ansible.windows.win_regedit:
+        path: HKLM:\SYSTEM\CurrentControlSet\Control\CI\Policy
+        name: VerifiedAndReputablePolicyState
+        data: 0
+        type: dword
+        state: present
+      register: smart_app_control_registry
+
+    # Executar também quando o registro já está em 0 recupera uma aplicação anterior
+    # que tenha falhado entre a gravação do registro e a atualização da política.
+    - name: Atualizar políticas de integridade de código
+      ansible.windows.win_command: CiTool.exe -r
+      changed_when: smart_app_control_registry.changed
+
+    - name: Conferir registro e política ativa do Smart App Control
+      ansible.windows.win_powershell:
+        error_action: stop
+        script: |
+          $Ansible.Changed = $false
+          $path = 'HKLM:\SYSTEM\CurrentControlSet\Control\CI\Policy'
+          $state = Get-ItemPropertyValue -LiteralPath $path -Name 'VerifiedAndReputablePolicyState'
+          $policyJson = & CiTool.exe -lp -json
+          if ($LASTEXITCODE -ne 0) { throw 'CiTool não conseguiu listar as políticas ativas.' }
+          $inventory = $policyJson | ConvertFrom-Json -ErrorAction Stop
+          if ($null -eq $inventory.Policies) { throw 'CiTool não retornou a lista de políticas.' }
+          $active = @($inventory.Policies | Where-Object {
+              ([string] $_.PolicyID).Trim('{}') -ieq '0283ac0f-fff1-49ae-ada1-8a933130cad6' -and
+              [string] $_.IsEnforced -eq 'True'
+          })
+          $Ansible.Result = @{ registry_state = $state; policy_enforced = $active.Count -gt 0 }
+      register: smart_app_control_state
+
+    - name: Confirmar que o Smart App Control está desativado
+      ansible.builtin.assert:
+        that:
+          - smart_app_control_state.result.registry_state | int == 0
+          - not smart_app_control_state.result.policy_enforced
+        fail_msg: >-
+          O Smart App Control ainda está ativo após CiTool.exe -r. Nenhuma
+          reinicialização foi executada; verifique a política no host.
+        quiet: true
