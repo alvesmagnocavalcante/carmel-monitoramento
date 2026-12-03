@@ -1,0 +1,63 @@
+---
+# Diagnostica a assinatura do executável instalado, sem alterar o host.
+- name: Verificar assinatura do agente Carmel
+  hosts: windows
+  gather_facts: false
+  vars:
+    monitor_agent_executable_path: 'C:\Program Files\Carmel Monitor\monitor-agent-agent-v1.2.0.exe'
+  tasks:
+    - name: Consultar arquivo, assinatura e bloqueios do Windows
+      ansible.windows.win_powershell:
+        error_action: stop
+        parameters:
+          ExecutablePath: '{{ monitor_agent_executable_path }}'
+        script: |
+          param([string] $ExecutablePath)
+
+          $Ansible.Changed = $false
+          $file = Get-Item -LiteralPath $ExecutablePath -ErrorAction SilentlyContinue
+          if (-not $file -or $file.PSIsContainer) {
+              $Ansible.Result = @{ path = $ExecutablePath; exists = $false }
+              return
+          }
+
+          $signature = Get-AuthenticodeSignature -LiteralPath $file.FullName
+          $hash = Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256
+          $fileName = $file.Name
+          $blocks = @(Get-WinEvent -FilterHashtable @{
+              LogName = 'Microsoft-Windows-CodeIntegrity/Operational'
+              Id = 3033, 3077
+              StartTime = (Get-Date).AddDays(-7)
+          } -MaxEvents 200 -ErrorAction SilentlyContinue | Where-Object {
+              $_.Message -like "*$fileName*"
+          } | Select-Object -First 5 | ForEach-Object {
+              @{ time = $_.TimeCreated.ToString('s'); id = $_.Id; message = $_.Message }
+          })
+
+          $Ansible.Result = @{
+              path = $file.FullName
+              exists = $true
+              size_bytes = $file.Length
+              sha256 = $hash.Hash
+              signature_status = $signature.Status.ToString()
+              signature_message = $signature.StatusMessage
+              signer_subject = if ($signature.SignerCertificate) {
+                  $signature.SignerCertificate.Subject
+              } else { $null }
+              signer_thumbprint = if ($signature.SignerCertificate) {
+                  $signature.SignerCertificate.Thumbprint
+              } else { $null }
+              block_events_last_7_days = $blocks
+          }
+      register: monitor_agent_signature_check
+
+    - name: Mostrar diagnóstico da assinatura
+      ansible.builtin.debug:
+        var: monitor_agent_signature_check.result
+
+    - name: Confirmar que o executável existe
+      ansible.builtin.assert:
+        that:
+          - monitor_agent_signature_check.result.exists
+        fail_msg: 'Executável não encontrado: {{ monitor_agent_executable_path }}'
+        quiet: true

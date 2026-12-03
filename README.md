@@ -160,6 +160,17 @@ Para validar a conectividade antes da instalação:
 ansible windows -m ansible.windows.win_ping
 ```
 
+Para verificar a assinatura do agente instalado e os bloqueios registrados pelo
+Windows nos últimos sete dias, execute o playbook de diagnóstico no host afetado:
+
+```bash
+ansible-playbook -i <inventario> ansible/playbooks/check_agent_signature.yml --limit TAIBA-CIPO
+```
+
+O caminho padrão é o executável da versão `agent-v1.2.0`. Para outra versão, informe
+`monitor_agent_executable_path` nas variáveis do Semaphore ou com `--extra-vars`.
+O playbook apenas consulta o arquivo e os eventos; ele não altera o serviço.
+
 O role é idempotente: baixa a versão indicada da release, valida seu hash, reinicia
 somente quando binário ou configuração mudam, mantém reinício automático após
 falha e remove a versão anterior somente depois que o serviço novo estiver ativo.
