@@ -645,9 +645,9 @@ body.tv-active .app { display: none; }
 .tv-brand { display: flex; align-items: center; gap: 1.4vw; }
 .tv-brand .logo { width: clamp(110px, 9vw, 190px); height: auto; }
 .tv-brand h1 { font-size: clamp(16px, 1.5vw, 28px); }
-.tv-kpis { display: flex; justify-content: center; gap: clamp(20px, 3.5vw, 64px); }
-.tv-kpi { display: grid; justify-items: center; gap: 2px; }
-.tv-kpi span { color: var(--muted); font-size: clamp(10px, 0.85vw, 16px); font-weight: 600; letter-spacing: 0.22em; text-transform: uppercase; }
+.tv-kpis { display: flex; align-items: stretch; justify-content: center; gap: clamp(20px, 3.5vw, 64px); }
+.tv-kpi { display: flex; flex-direction: column; align-items: center; justify-content: space-between; gap: 2px; }
+.tv-kpi span { color: var(--muted); font-size: clamp(10px, 0.85vw, 16px); font-weight: 600; letter-spacing: 0.22em; text-align: center; text-transform: uppercase; }
 .tv-kpi strong { color: var(--ink); font-family: var(--font); font-size: clamp(40px, 4.6vw, 88px); font-weight: 500; line-height: 1; font-variant-numeric: lining-nums; }
 .tv-kpi-online strong { color: var(--online); }
 .tv-kpi-offline strong { color: var(--offline); }
